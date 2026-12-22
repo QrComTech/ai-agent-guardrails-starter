@@ -1,0 +1,56 @@
+{
+  "_readme": [
+    "Single source for command-level guardrails. sync.py renders it into Claude Code permission rules and a",
+    "PreToolUse hook, and into a Kiro CLI agent (deniedCommands regexes plus permission globs).",
+    "After editing: python3 sync.py && python3 sync.py check.",
+    "Each regex is matched against the whole command (fullmatch) and starts with (?s) so a newline cannot hide",
+    "a second command. 'prefixes' feed the weaker prefix rules (Claude Code deny list, Kiro globs).",
+    "These rules are a backstop; AGENTS.md is the rulebook. Cursor, Copilot, Gemini and Codex read AGENTS.md only.",
+    "Known gaps: a bare `git push` while on main cannot be told from a branch push; prefix rules are weaker than the regexes."
+  ],
+  "production_examples": [
+    "Not rules: examples of what a team adds next. Add each as an object in \"deny\" with why, regex and prefixes.",
+    "Deploy to production: deny your deploy CLI's production flag, promote and rollback commands; allow preview deploys.",
+    "Database: deny migration-apply, reset and data-deleting commands against production; allow read-only inspection.",
+    "Secrets and config: deny commands that set, rotate or delete secrets or environment variables.",
+    "Cloud resources: deny delete, create or update verbs on your cloud CLI; allow describe and list.",
+    "Then add a deny probe and an allow probe to PROBES in sync.py so `python3 sync.py check` proves the rule."
+  ],
+  "deny": [
+    {"why": "force-push, mirror, push --all, or remote branch deletion",
+     "regex": "(?s).*\\bgit( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +push\\b[^;&|\\n]*( (--force|--force-with-lease|--mirror|--all|--delete|--prune)\\b| -[a-zA-Z]*[fd][a-zA-Z]*( |$)| [\"']?[+:][^ ]).*",
+     "prefixes": ["git push --force", "git push -f", "git push --force-with-lease", "git push --mirror", "git push --delete", "git push --all", "git push -d"]},
+    {"why": "direct push to main/master; use a branch and a PR",
+     "regex": "(?s).*\\bgit( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +push( +[^ ;&|\\n]+)* +[\"']?([^ ;&|\\n]*:)?(refs/heads/)?(main|master)[\"']?( *($|[;&|\\n])).*",
+     "prefixes": ["git push origin main", "git push origin master", "git push origin HEAD:main", "git push origin HEAD:master", "git push -u origin main", "git push -u origin master"]},
+    {"why": "history rewrite or discarding work",
+     "regex": "(?s).*\\bgit( +-[Cc] +[^ ]+| +--[a-z-]+(=[^ ]+)?)* +(reset +--hard|clean +(-[a-zA-Z]*f|--force)|filter-branch|filter-repo|update-ref +-d|branch +(-D|--delete +--force|-d +-f)|checkout +(-f +)?-- +\\.|restore +(--staged +)?\\.( |$)|stash +(drop|clear)|reflog +expire|gc +--prune).*",
+     "prefixes": ["git reset --hard", "git clean -f", "git clean -fd", "git clean -xfd", "git clean --force", "git filter-branch", "git filter-repo", "git branch -D", "git checkout -- .", "git stash drop", "git stash clear"]},
+    {"why": "merging a PR needs a human (also via the REST API)",
+     "regex": "(?s).*\\bgh +(pr +merge|api\\b.*(/merge\\b|/merges\\b)).*",
+     "prefixes": ["gh pr merge"]},
+    {"why": "repository settings, deletion or archive",
+     "regex": "(?s).*\\bgh +(repo +(delete|archive|edit|rename)|api\\b.*-X *(DELETE|PATCH)\\b.*repos/).*",
+     "prefixes": ["gh repo delete", "gh repo archive", "gh repo edit", "gh repo rename"]},
+    {"why": "destructive SQL through a SQL client",
+     "regex": "(?is).*\\b(psql|sqlite3|mysql|pg_restore)\\b.*\\b(drop +(table|database|schema|function|policy|view)|truncate( +table)? +[a-z_\"]|delete +from|update +[a-z_.\"]+ +set|alter +table\\b.*\\bdrop)\\b.*",
+     "prefixes": []},
+    {"why": "deleting home, root, the parent folder (all sibling repos) or the current folder",
+     "regex": "(?s).*\\brm +(-[a-zA-Z]+ +)*(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)( +-[a-zA-Z]+)* +[\"']?(~|/|\\$\\{?HOME\\}?|\\.\\.?)/?\\*?[\"']?( *($|[;&|\\n])).*",
+     "prefixes": ["rm -rf ~", "rm -rf /", "rm -rf $HOME", "rm -rf ..", "rm -rf ~/*", "rm -rf /*"]}
+  ],
+  "claude_extra": [
+    "Bash(git push * --force*)",
+    "Bash(git push * -f)",
+    "Bash(git push * -f *)",
+    "Bash(git push * main)",
+    "Bash(git push * master)",
+    "Bash(git push * *:main)",
+    "Bash(git push * *:master)",
+    "Bash(git -C * reset --hard*)",
+    "Bash(gh api * /merge*)",
+    "Bash(rm -rf ~/*)",
+    "Bash(rm -rf /*)",
+    "Bash(rm -rf ..*)"
+  ]
+}
